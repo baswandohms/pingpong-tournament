@@ -39,6 +39,8 @@ const App = {
             this.handleRegisterSubmit();
         } else if (path === '/leaderboard') {
             UI.renderLeaderboard();
+        } else if (path === '/dashboard') {
+            UI.renderDashboard();
         } else if (path.startsWith('/profile/')) {
             const userId = path.split('/')[2];
             UI.renderProfile(userId);

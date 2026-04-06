@@ -47,7 +47,7 @@ const UI = {
         this.navLinks.innerHTML = `
             <a href="/" class="nav-link ${window.location.pathname === '/' ? 'active' : ''}" data-link>Home</a>
             <a href="/leaderboard" class="nav-link ${window.location.pathname === '/leaderboard' ? 'active' : ''}" data-link>Leaderboard</a>
-            ${user ? `<a href="/dashboard" class="nav-link" data-link>My Tournaments</a>` : ''}
+            ${user ? `<a href="/dashboard" class="nav-link ${window.location.pathname === '/dashboard' ? 'active' : ''}" data-link>My Tournaments</a>` : ''}
         `;
 
         // Auth Actions
@@ -762,6 +762,55 @@ const UI = {
                             </div>
                         </div>
                     </div>
+                </div>
+            </div>
+        `;
+        lucide.createIcons();
+    },
+
+    renderDashboard() {
+        const user = AuthService.getUser();
+        if (!user) {
+            window.location.pathname = '/login';
+            return;
+        }
+
+        const allTournaments = StorageService.getTournaments();
+        const myTournaments = allTournaments.filter(t => 
+            t.organizer_id === user.id || 
+            t.participants.some(p => p.user_id === user.id)
+        );
+
+        this.app.innerHTML = `
+            <div class="fade-in">
+                <div style="margin-bottom:40px;display:flex;justify-content:space-between;align-items:center;">
+                    <div>
+                        <h1 style="font-size:2.5rem;margin-bottom:8px;">My <span class="text-gradient">Tournaments</span></h1>
+                        <p style="color:var(--text-secondary);">Manage your competitions and track your progress</p>
+                    </div>
+                    <a href="/tournaments/create" class="btn btn-primary" data-link>
+                        <i data-lucide="plus"></i> Create New
+                    </a>
+                </div>
+
+                <div style="display:grid;grid-template-columns: 1fr; gap:32px;">
+                    <section>
+                        <h3 style="margin-bottom:20px;display:flex;align-items:center;gap:12px;">
+                            <i data-lucide="layout" style="color:var(--accent-primary);"></i>
+                            Active & Upcoming
+                        </h3>
+                        ${this.renderTournamentList(myTournaments.filter(t => t.status !== 'completed'))}
+                    </section>
+
+                    ${myTournaments.some(t => t.status === 'completed') ? `
+                        <section style="margin-top:20px;">
+                            <h3 style="margin-bottom:20px;display:flex;align-items:center;gap:12px;color:var(--text-muted);">
+                                <i data-lucide="archive"></i>
+                                Completed
+                            </h3>
+                            ${this.renderTournamentList(myTournaments.filter(t => t.status === 'completed'))}
+                        </section>
+                    ` : ''}
                 </div>
             </div>
         `;
