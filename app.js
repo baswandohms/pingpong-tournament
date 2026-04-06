@@ -1,6 +1,7 @@
 import UI from './js/ui.js';
 import AuthService from './js/auth.js';
 import StorageService from './js/storage.js';
+import BracketService from './js/bracket.js';
 
 const App = {
     init() {
@@ -99,7 +100,8 @@ const App = {
                 start_date: form.start_date.value,
                 format: form.format.value,
                 max_participants: parseInt(form.max_participants.value),
-                status: 'registration_open' // Automatically open for MVP
+                status: 'registration_open',
+                matches: []
             };
 
             try {
@@ -112,68 +114,145 @@ const App = {
         });
     },
 
-    // Bridge for Tournament Detail
-    renderTournamentDetail(id) {
-        const t = StorageService.getTournamentById(id);
-        if (!t) {
-            UI.app.innerHTML = '<h1>Tournament Not Found</h1>';
-            return;
+    // --- Tournament Detail Flow ---
+    
+    renderTournamentDetail(id, tab = 'info') {
+        UI.renderTournamentDetail(id, tab);
+        this.attachTournamentEvents(id, tab);
+    },
+
+    attachTournamentEvents(id, tab) {
+        // Tab switching
+        const tabBtns = document.querySelectorAll('.tab-btn');
+        tabBtns.forEach(btn => {
+            btn.addEventListener('click', () => {
+                const newTab = btn.getAttribute('data-tab');
+                this.renderTournamentDetail(id, newTab);
+            });
+        });
+
+        // Join Tournament
+        const joinBtn = document.getElementById('join-btn');
+        if (joinBtn) {
+            joinBtn.addEventListener('click', () => {
+                const user = AuthService.getUser();
+                if (!user) {
+                    UI.showNotification('Please login to join', 'error');
+                    this.navigateTo('/login');
+                    return;
+                }
+                try {
+                    StorageService.joinTournament(id, user.id);
+                    UI.showNotification('Registration pending approval');
+                    this.renderTournamentDetail(id, 'participants');
+                } catch (err) {
+                    UI.showNotification(err.message, 'error');
+                }
+            });
         }
+
+        // Start Tournament (Manager)
+        const startBtn = document.getElementById('start-btn');
+        if (startBtn) {
+            startBtn.addEventListener('click', () => {
+                const tournament = StorageService.getTournamentById(id);
+                const approvedParticipants = tournament.participants.filter(p => p.status === 'approved');
+                
+                if (approvedParticipants.length < 2) {
+                    UI.showNotification('Need at least 2 approved participants to start', 'error');
+                    return;
+                }
+
+                try {
+                    const matches = BracketService.generateSingleElimination(approvedParticipants);
+                    StorageService.updateTournament(id, { 
+                        status: 'ongoing',
+                        matches: matches
+                    });
+                    UI.showNotification('Tournament started! Bracket generated.');
+                    this.renderTournamentDetail(id, 'bracket');
+                } catch (err) {
+                    UI.showNotification(err.message, 'error');
+                }
+            });
+        }
+
+        // Participant Actions (Approve/Reject)
+        if (tab === 'participants') {
+            document.querySelectorAll('.approve-btn').forEach(btn => {
+                btn.addEventListener('click', () => {
+                    StorageService.updateParticipantStatus(id, btn.dataset.id, 'approved');
+                    this.renderTournamentDetail(id, 'participants');
+                });
+            });
+            document.querySelectorAll('.reject-btn').forEach(btn => {
+                btn.addEventListener('click', () => {
+                    StorageService.updateParticipantStatus(id, btn.dataset.id, 'rejected');
+                    this.renderTournamentDetail(id, 'participants');
+                });
+            });
+        }
+
+        // Bracket Actions (Open Match Score)
+        if (tab === 'bracket') {
+            document.querySelectorAll('.match-box.clickable').forEach(box => {
+                box.addEventListener('click', () => {
+                    const matchId = box.dataset.matchId;
+                    const tournament = StorageService.getTournamentById(id);
+                    const match = tournament.matches.find(m => m.id === matchId);
+                    
+                    if (match.player1_id && match.player2_id) {
+                        UI.renderMatchScoreModal(match, tournament);
+                        this.handleScoreSubmit(id, matchId);
+                    }
+                });
+            });
+        }
+    },
+
+    handleScoreSubmit(tournamentId, matchId) {
+        const form = document.getElementById('score-form');
+        if (!form) return;
         
-        // This is a bridge until UI.js is updated with renderTournamentDetail
-        UI.app.innerHTML = `
-            <div class="fade-in">
-                <div style="margin-bottom:32px;">
-                    <a href="/" class="nav-link" style="display:inline-flex;align-items:center;gap:8px;margin-bottom:16px;" data-link>
-                        <i data-lucide="arrow-left" style="width:18px;"></i> Back to Home
-                    </a>
-                    <div style="display:flex;justify-content:space-between;align-items:center;">
-                        <h1 style="font-size:3rem;">${t.name}</h1>
-                        <span class="badge badge-${t.status}">${t.status}</span>
-                    </div>
-                    <p style="color:var(--text-secondary);font-size:1.1rem;margin-top:8px;">${t.description}</p>
-                </div>
+        form.addEventListener('submit', e => {
+            e.preventDefault();
+            const s1 = parseInt(form.p1_score.value);
+            const s2 = parseInt(form.p2_score.value);
+            
+            if (s1 === s2) {
+                UI.showNotification('Scores cannot be equal', 'error');
+                return;
+            }
 
-                <div style="display:grid;grid-template-columns: 2fr 1fr; gap:32px;">
-                    <div class="glass-card">
-                        <h3>Match Bracket</h3>
-                        <div style="padding:40px;text-align:center;color:var(--text-muted);">
-                            <i data-lucide="layout" style="width:40px;height:40px;margin-bottom:16px;"></i>
-                            <p>Matches will appear here once the tournament starts.</p>
-                        </div>
-                    </div>
+            const tournament = StorageService.getTournamentById(tournamentId);
+            const match = tournament.matches.find(m => m.id === matchId);
+            const winnerId = s1 > s2 ? match.player1_id : match.player2_id;
+            
+            try {
+                // Update current match
+                match.score = `${s1}-${s2}`;
+                match.winner_id = winnerId;
+                match.status = 'completed';
 
-                    <div style="display:flex;flex-direction:column;gap:24px;">
-                        <div class="glass-card">
-                            <h3>Info</h3>
-                            <div style="margin-top:16px;display:flex;flex-direction:column;gap:12px;">
-                                <div style="display:flex;align-items:center;gap:12px;color:var(--text-secondary);">
-                                    <i data-lucide="calendar" style="width:18px;"></i>
-                                    <span>${new Date(t.start_date).toDateString()}</span>
-                                </div>
-                                <div style="display:flex;align-items:center;gap:12px;color:var(--text-secondary);">
-                                    <i data-lucide="map-pin" style="width:18px;"></i>
-                                    <span>${t.venue}</span>
-                                </div>
-                                <div style="display:flex;align-items:center;gap:12px;color:var(--text-secondary);">
-                                    <i data-lucide="settings" style="width:18px;"></i>
-                                    <span>Format: ${t.format.replace('_', ' ')}</span>
-                                </div>
-                            </div>
-                        </div>
+                // Advance winner
+                const updatedMatches = BracketService.advanceWinner(tournament.matches, match, winnerId);
+                
+                // Check if tournament is finished (Final match completed)
+                const isFinal = !match.next_match_id;
+                const status = isFinal ? 'completed' : 'ongoing';
 
-                        <div class="glass-card">
-                            <h3>Participants (${t.participants.length} / ${t.max_participants})</h3>
-                            <div style="margin-top:16px;">
-                                ${t.participants.length > 0 ? '' : '<p style="color:var(--text-muted);">No participants yet.</p>'}
-                                <button class="btn btn-primary" style="width:100%;margin-top:16px;">Join Tournament</button>
-                            </div>
-                        </div>
-                    </div>
-                </div>
-            </div>
-        `;
-        lucide.createIcons();
+                StorageService.updateTournament(tournamentId, { 
+                    matches: updatedMatches,
+                    status: status
+                });
+
+                document.querySelector('.modal-overlay').remove();
+                UI.showNotification(isFinal ? 'Tournament finished!' : 'Match score updated');
+                this.renderTournamentDetail(tournamentId, 'bracket');
+            } catch (err) {
+                UI.showNotification(err.message, 'error');
+            }
+        });
     }
 };
 

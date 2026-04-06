@@ -103,6 +103,55 @@ const StorageService = {
         
         this._set(STORAGE_KEYS.TOURNAMENTS, tournaments);
         return tournaments[index];
+    },
+
+    // PARTICIPANTS
+    joinTournament(tournamentId, userId) {
+        const tournament = this.getTournamentById(tournamentId);
+        if (!tournament) throw new Error('Tournament not found');
+        
+        if (tournament.participants.some(p => p.user_id === userId)) {
+            throw new Error('You are already registered for this tournament');
+        }
+
+        if (tournament.participants.length >= tournament.max_participants) {
+            throw new Error('Tournament is full');
+        }
+
+        const participant = {
+            id: crypto.randomUUID(),
+            user_id: userId,
+            status: 'pending',
+            registered_at: new Date().toISOString()
+        };
+
+        tournament.participants.push(participant);
+        this.updateTournament(tournamentId, { participants: tournament.participants });
+        return participant;
+    },
+
+    updateParticipantStatus(tournamentId, participantId, status) {
+        const tournament = this.getTournamentById(tournamentId);
+        const p = tournament.participants.find(p => p.id === participantId);
+        if (p) {
+            p.status = status;
+            this.updateTournament(tournamentId, { participants: tournament.participants });
+        }
+    },
+
+    // MATCHES
+    saveMatches(tournamentId, matches) {
+        this.updateTournament(tournamentId, { matches });
+    },
+
+    updateMatch(tournamentId, matchId, updates) {
+        const tournament = this.getTournamentById(tournamentId);
+        const match = tournament.matches.find(m => m.id === matchId);
+        if (!match) throw new Error('Match not found');
+
+        Object.assign(match, updates);
+        this.updateTournament(tournamentId, { matches: tournament.matches });
+        return match;
     }
 };
 

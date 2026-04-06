@@ -250,14 +250,13 @@ const UI = {
                                 <label class="form-label">Format</label>
                                 <select id="format" class="form-control">
                                     <option value="single_elim">Single Elimination</option>
-                                    <option value="round_robin">Round Robin</option>
-                                    <option value="double_elim">Double Elimination (Coming Soon)</option>
+                                    <option value="round_robin">Round Robin (Coming Soon)</option>
                                 </select>
                             </div>
 
                             <div class="form-group">
                                 <label class="form-label">Max Participants</label>
-                                <input type="number" id="max_participants" class="form-control" value="16" min="2" max="128" required>
+                                <input type="number" id="max_participants" class="form-control" value="8" min="2" max="128" required>
                             </div>
                         </div>
 
@@ -269,6 +268,229 @@ const UI = {
                 </div>
             </div>
         `;
+    },
+
+    renderTournamentDetail(id, activeTab = 'info') {
+        const t = StorageService.getTournamentById(id);
+        const user = AuthService.getUser();
+        const isOrganizer = user && t.organizer_id === user.id;
+        const isParticipant = user && t.participants.some(p => p.user_id === user.id);
+        const participant = t.participants.find(p => user && p.user_id === user.id);
+
+        this.app.innerHTML = `
+            <div class="fade-in">
+                <div style="margin-bottom:32px;">
+                    <a href="/" class="nav-link" style="display:inline-flex;align-items:center;gap:8px;margin-bottom:16px;" data-link>
+                        <i data-lucide="arrow-left" style="width:18px;"></i> Back to Home
+                    </a>
+                    <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:16px;">
+                        <div>
+                            <h1 style="font-size:3rem;line-height:1;">${t.name}</h1>
+                            <div style="display:flex;align-items:center;gap:12px;margin-top:12px;">
+                                <span class="badge badge-${t.status}">${t.status.replace('_', ' ')}</span>
+                                <span style="color:var(--text-secondary);font-size:0.9rem;">${t.participants.length} / ${t.max_participants} Participants</span>
+                            </div>
+                        </div>
+                        <div class="header-actions">
+                            ${!isOrganizer && !isParticipant && t.status === 'registration_open' ? `
+                                <button id="join-btn" class="btn btn-primary">Join Tournament</button>
+                            ` : ''}
+                            ${isParticipant && participant.status === 'pending' ? `
+                                <span class="badge badge-draft">Wait for approval</span>
+                            ` : ''}
+                            ${isOrganizer && t.status === 'registration_open' && t.participants.length >= 2 ? `
+                                <button id="start-btn" class="btn btn-primary">Start Tournament</button>
+                            ` : ''}
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Tabs -->
+                <div class="glass" style="display:flex;gap:32px;padding: 12px 32px;margin-bottom:32px;border-radius:var(--radius-full);">
+                    <button class="nav-link tab-btn ${activeTab === 'info' ? 'active' : ''}" data-tab="info">Information</button>
+                    <button class="nav-link tab-btn ${activeTab === 'participants' ? 'active' : ''}" data-tab="participants">Participants</button>
+                    <button class="nav-link tab-btn ${activeTab === 'bracket' ? 'active' : ''}" data-tab="bracket">Bracket</button>
+                </div>
+
+                <div id="tab-content">
+                    ${this.renderTabContent(t, activeTab, isOrganizer)}
+                </div>
+            </div>
+            
+            <div id="modal-root"></div>
+        `;
+        lucide.createIcons();
+    },
+
+    renderTabContent(t, tab, isOrganizer) {
+        if (tab === 'info') {
+            return `
+                <div style="display:grid;grid-template-columns: 2fr 1fr; gap:32px;">
+                    <div class="glass-card">
+                        <h3 style="margin-bottom:16px;">Description</h3>
+                        <p style="color:var(--text-secondary);white-space:pre-wrap;">${t.description || 'No description provided.'}</p>
+                    </div>
+                    <div class="glass-card">
+                        <h3 style="margin-bottom:16px;">Details</h3>
+                        <div style="display:flex;flex-direction:column;gap:16px;">
+                            <div class="info-row"><i data-lucide="calendar"></i> <span>${new Date(t.start_date).toLocaleDateString()}</span></div>
+                            <div class="info-row"><i data-lucide="map-pin"></i> <span>${t.venue}</span></div>
+                            <div class="info-row"><i data-lucide="settings"></i> <span>Format: ${t.format.replace('_', ' ')}</span></div>
+                        </div>
+                    </div>
+                </div>
+            `;
+        }
+
+        if (tab === 'participants') {
+            const approved = t.participants.filter(p => p.status !== 'rejected');
+            return `
+                <div class="glass-card">
+                    <div class="section-header">
+                        <h3>Participant List</h3>
+                        <span>${approved.length} Registered</span>
+                    </div>
+                    <div style="margin-top:24px;">
+                        ${approved.length > 0 ? `
+                            <table style="width:100%;text-align:left;border-collapse:collapse;">
+                                <thead style="color:var(--text-muted);font-size:0.85rem;border-bottom:1px solid var(--glass-border);">
+                                    <tr>
+                                        <th style="padding:12px;">Player</th>
+                                        <th style="padding:12px;">Status</th>
+                                        ${isOrganizer ? '<th style="padding:12px;text-align:right;">Actions</th>' : ''}
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    ${approved.map(p => {
+                                        const user = StorageService.getUsers().find(u => u.id === p.user_id);
+                                        return `
+                                            <tr style="border-bottom:1px solid var(--glass-border);">
+                                                <td style="padding:16px;display:flex;align-items:center;gap:12px;">
+                                                    <img src="${user.avatar_url}" style="width:32px;height:32px;border-radius:50%;">
+                                                    <span>${user.name}</span>
+                                                </td>
+                                                <td style="padding:16px;">
+                                                    <span class="badge badge-${p.status}">${p.status}</span>
+                                                </td>
+                                                ${isOrganizer ? `
+                                                    <td style="padding:16px;text-align:right;">
+                                                        ${p.status === 'pending' ? `
+                                                            <button class="btn btn-primary approve-btn" data-id="${p.id}" style="padding:4px 12px;font-size:0.75rem;">Approve</button>
+                                                            <button class="btn btn-secondary reject-btn" data-id="${p.id}" style="padding:4px 12px;font-size:0.75rem;">Reject</button>
+                                                        ` : ''}
+                                                    </td>
+                                                ` : ''}
+                                            </tr>
+                                        `;
+                                    }).join('')}
+                                </tbody>
+                            </table>
+                        ` : '<p style="text-align:center;padding:40px;color:var(--text-muted);">No participants yet.</p>'}
+                    </div>
+                </div>
+            `;
+        }
+
+        if (tab === 'bracket') {
+            if (t.status === 'registration_open') {
+                return `
+                    <div class="glass-card" style="text-align:center;padding:60px;">
+                        <i data-lucide="layout" style="width:48px;height:48px;color:var(--text-muted);margin-bottom:16px;"></i>
+                        <p style="color:var(--text-secondary);">The bracket will be generated once the tournament starts.</p>
+                    </div>
+                `;
+            }
+
+            return `
+                <div class="bracket-container" style="overflow-x:auto;padding-bottom:40px;">
+                    <div class="bracket-tree" style="display:flex;gap:40px;min-width:max-content;">
+                        ${this.renderBracketRounds(t, isOrganizer)}
+                    </div>
+                </div>
+            `;
+        }
+    },
+
+    renderBracketRounds(t, isOrganizer) {
+        const rounds = Math.max(...t.matches.map(m => m.round));
+        let html = '';
+
+        for (let r = 1; r <= rounds; r++) {
+            const roundMatches = t.matches.filter(m => m.round === r).sort((a,b) => a.match_num - b.match_num);
+            html += `
+                <div class="round-column" style="display:flex;flex-direction:column;justify-content:space-around;gap:20px;">
+                    <div style="text-align:center;margin-bottom:20px;color:var(--text-muted);font-weight:700;text-transform:uppercase;font-size:0.75rem;">Round ${r}</div>
+                    ${roundMatches.map(m => this.createMatchElement(m, t, isOrganizer)).join('')}
+                </div>
+            `;
+        }
+        return html;
+    },
+
+    createMatchElement(m, t, isOrganizer) {
+        const p1 = m.player1_id ? StorageService.getUsers().find(u => u.id === m.player1_id) : null;
+        const p2 = m.player2_id ? StorageService.getUsers().find(u => u.id === m.player2_id) : null;
+        
+        return `
+            <div class="match-box glass-card ${isOrganizer && m.status !== 'completed' ? 'clickable' : ''}" 
+                 data-match-id="${m.id}"
+                 style="width:220px;padding:12px;margin:10px 0;border-left:4px solid ${m.status === 'completed' ? 'var(--success)' : 'var(--accent-primary)'};cursor:${isOrganizer && m.status !== 'completed' ? 'pointer' : 'default'}">
+                <div style="display:flex;flex-direction:column;gap:8px;">
+                    <div style="display:flex;justify-content:space-between;align-items:center;opacity:${m.player1_id ? 1 : 0.5}">
+                        <div style="display:flex;align-items:center;gap:8px;overflow:hidden;">
+                            ${p1 ? `<img src="${p1.avatar_url}" style="width:18px;height:18px;border-radius:50%;">` : '<i data-lucide="user" style="width:16px;"></i>'}
+                            <span style="font-size:0.85rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${p1 ? p1.name : (m.player2_id ? 'BYE' : 'TBD')}</span>
+                        </div>
+                        ${m.winner_id && m.winner_id === m.player1_id ? '<i data-lucide="check-circle" style="width:14px;color:var(--success);"></i>' : ''}
+                    </div>
+                    <div style="height:1px;background:var(--glass-border);"></div>
+                    <div style="display:flex;justify-content:space-between;align-items:center;opacity:${m.player2_id ? 1 : 0.5}">
+                        <div style="display:flex;align-items:center;gap:8px;overflow:hidden;">
+                            ${p2 ? `<img src="${p2.avatar_url}" style="width:18px;height:18px;border-radius:50%;">` : '<i data-lucide="user" style="width:16px;"></i>'}
+                            <span style="font-size:0.85rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${p2 ? p2.name : (m.player1_id ? 'BYE' : 'TBD')}</span>
+                        </div>
+                        ${m.winner_id && m.winner_id === m.player2_id ? '<i data-lucide="check-circle" style="width:14px;color:var(--success);"></i>' : ''}
+                    </div>
+                </div>
+                ${m.status === 'completed' ? `
+                    <div style="margin-top:8px;text-align:center;font-weight:700;color:var(--accent-primary);font-size:0.75rem;">${m.score}</div>
+                ` : ''}
+            </div>
+        `;
+    },
+
+    renderMatchScoreModal(m, t) {
+        const p1 = StorageService.getUsers().find(u => u.id === m.player1_id);
+        const p2 = StorageService.getUsers().find(u => u.id === m.player2_id);
+        
+        const modal = document.createElement('div');
+        modal.className = 'modal-overlay';
+        modal.style = "position:fixed;top:0;left:0;width:100%;height:100%;background:rgba(0,0,0,0.8);backdrop-filter:blur(5px);z-index:3000;display:flex;justify-content:center;align-items:center;";
+        modal.innerHTML = `
+            <div class="glass-card fade-in" style="width:400px;padding:32px;">
+                <h3 style="margin-bottom:24px;text-align:center;">Enter Match Score</h3>
+                <form id="score-form">
+                    <div style="display:grid;grid-template-columns: 1fr auto 1fr; gap:16px; align-items:center;margin-bottom:24px;">
+                        <div style="text-align:center;">
+                            <img src="${p1.avatar_url}" style="width:48px;height:48px;border-radius:50%;margin-bottom:8px;">
+                            <p style="font-size:0.9rem;">${p1.name}</p>
+                            <input type="number" id="p1_score" class="form-control" style="text-align:center;margin-top:12px;font-size:1.5rem;" value="0" min="0" required>
+                        </div>
+                        <div style="font-size:1.5rem;font-weight:800;color:var(--text-muted);">VS</div>
+                        <div style="text-align:center;">
+                            <img src="${p2.avatar_url}" style="width:48px;height:48px;border-radius:50%;margin-bottom:8px;">
+                            <p style="font-size:0.9rem;">${p2.name}</p>
+                            <input type="number" id="p2_score" class="form-control" style="text-align:center;margin-top:12px;font-size:1.5rem;" value="0" min="0" required>
+                        </div>
+                    </div>
+                    <div style="display:flex;gap:12px;">
+                        <button type="submit" class="btn btn-primary" style="flex:1;">Submit Result</button>
+                        <button type="button" class="btn btn-secondary" onclick="this.closest('.modal-overlay').remove()">Cancel</button>
+                    </div>
+                </form>
+            </div>
+        `;
+        document.body.appendChild(modal);
     }
 };
 
