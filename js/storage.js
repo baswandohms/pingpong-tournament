@@ -152,6 +152,67 @@ const StorageService = {
         Object.assign(match, updates);
         this.updateTournament(tournamentId, { matches: tournament.matches });
         return match;
+    },
+
+    // GLOBAL STATS
+    getUserStats(userId) {
+        const tournaments = this.getTournaments();
+        const stats = {
+            played: 0,
+            won: 0,
+            lost: 0,
+            tournaments_won: 0,
+            matches: []
+        };
+
+        tournaments.forEach(t => {
+            if (t.status === 'completed' && t.matches.length > 0) {
+                // Check if user won the tournament (Winner of the last match)
+                const finalMatch = t.matches[t.matches.length - 1];
+                if (finalMatch.winner_id === userId) stats.tournaments_won++;
+            }
+
+            t.matches.forEach(m => {
+                if (m.status !== 'completed') return;
+                
+                const isPlayer1 = m.player1_id === userId;
+                const isPlayer2 = m.player2_id === userId;
+
+                if (isPlayer1 || isPlayer2) {
+                    stats.played++;
+                    if (m.winner_id === userId) stats.won++;
+                    else stats.lost++;
+
+                    stats.matches.push({
+                        tournament_name: t.name,
+                        opponent_id: isPlayer1 ? m.player2_id : m.player1_id,
+                        score: m.score,
+                        result: m.winner_id === userId ? 'W' : 'L',
+                        date: t.updated_at
+                    });
+                }
+            });
+        });
+
+        stats.win_rate = stats.played > 0 ? (stats.won / stats.played * 100).toFixed(1) : 0;
+        return stats;
+    },
+
+    getGlobalLeaderboard() {
+        const users = this.getUsers();
+        const leaderboard = users.map(user => {
+            const stats = this.getUserStats(user.id);
+            return {
+                ...user,
+                ...stats,
+                score: (stats.won * 10) + (stats.tournaments_won * 50) // Simple weighting
+            };
+        });
+
+        // Filter out users with 0 games to keep leaderboard clean
+        return leaderboard
+            .filter(u => u.played > 0)
+            .sort((a, b) => b.won - a.won || b.win_rate - a.win_rate);
     }
 };
 

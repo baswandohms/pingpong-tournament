@@ -36,6 +36,11 @@ const App = {
         } else if (path === '/register') {
             UI.renderRegister();
             this.handleRegisterSubmit();
+        } else if (path === '/leaderboard') {
+            UI.renderLeaderboard();
+        } else if (path.startsWith('/profile/')) {
+            const userId = path.split('/')[2];
+            UI.renderProfile(userId);
         } else if (path === '/tournaments/create') {
             UI.renderTournamentCreate();
             this.handleTournamentCreateSubmit();
@@ -164,12 +169,18 @@ const App = {
                 }
 
                 try {
-                    const matches = BracketService.generateSingleElimination(approvedParticipants);
+                    let matches = [];
+                    if (tournament.format === 'round_robin') {
+                        matches = BracketService.generateRoundRobin(approvedParticipants);
+                    } else {
+                        matches = BracketService.generateSingleElimination(approvedParticipants);
+                    }
+                    
                     StorageService.updateTournament(id, { 
                         status: 'ongoing',
                         matches: matches
                     });
-                    UI.showNotification('Tournament started! Bracket generated.');
+                    UI.showNotification(`Tournament started! ${tournament.format.replace('_', ' ')} generated.`);
                     this.renderTournamentDetail(id, 'bracket');
                 } catch (err) {
                     UI.showNotification(err.message, 'error');
@@ -234,11 +245,19 @@ const App = {
                 match.winner_id = winnerId;
                 match.status = 'completed';
 
-                // Advance winner
-                const updatedMatches = BracketService.advanceWinner(tournament.matches, match, winnerId);
+                // Advance winner (only for elimination formats)
+                let updatedMatches = tournament.matches;
+                let isFinal = false;
+
+                if (tournament.format === 'single_elim') {
+                    updatedMatches = BracketService.advanceWinner(tournament.matches, match, winnerId);
+                    isFinal = !match.next_match_id;
+                } else if (tournament.format === 'round_robin') {
+                    // Check if all matches in round robin are completed
+                    const allCompleted = updatedMatches.every(m => m.status === 'completed');
+                    isFinal = allCompleted;
+                }
                 
-                // Check if tournament is finished (Final match completed)
-                const isFinal = !match.next_match_id;
                 const status = isFinal ? 'completed' : 'ongoing';
 
                 StorageService.updateTournament(tournamentId, { 

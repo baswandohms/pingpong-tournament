@@ -102,6 +102,102 @@ const BracketService = {
     },
 
     /**
+     * Generates a Round Robin bracket for a list of participants
+     * @param {Array} participants - List of approved participants
+     * @returns {Array} List of Match objects for the full league
+     */
+    generateRoundRobin(participants) {
+        const numPlayers = participants.length;
+        if (numPlayers < 2) return [];
+
+        const players = [...participants].sort(() => Math.random() - 0.5);
+        if (numPlayers % 2 !== 0) {
+            players.push({ user_id: 'BYE' });
+        }
+
+        const n = players.length;
+        const rounds = n - 1;
+        const matchesPerRound = n / 2;
+        let matches = [];
+
+        // Round Robin Scheduling (Circle Method)
+        for (let r = 0; r < rounds; r++) {
+            for (let m = 0; m < matchesPerRound; m++) {
+                const p1 = players[m];
+                const p2 = players[n - 1 - m];
+
+                // Skip matches with "BYE" player
+                if (p1.user_id !== 'BYE' && p2.user_id !== 'BYE') {
+                    matches.push({
+                        id: crypto.randomUUID(),
+                        round: r + 1,
+                        match_num: m + 1,
+                        player1_id: p1.user_id,
+                        player2_id: p2.user_id,
+                        winner_id: null,
+                        score: null,
+                        status: 'scheduled',
+                        next_match_id: null // No next match in round robin
+                    });
+                }
+            }
+            // Rotate players (keep first fixed)
+            players.splice(1, 0, players.pop());
+        }
+
+        return matches;
+    },
+
+    /**
+     * Calculates standings for a tournament (League Table)
+     * @param {Object} tournament - The tournament object
+     * @returns {Array} List of participants with points, win/loss stats
+     */
+    calculateStandings(tournament) {
+        const stats = tournament.participants.map(p => ({
+            participant_id: p.id,
+            user_id: p.user_id,
+            played: 0,
+            won: 0,
+            lost: 0,
+            points: 0,
+            sets_won: 0,
+            sets_lost: 0
+        }));
+
+        tournament.matches.forEach(m => {
+            if (m.status !== 'completed') return;
+
+            const p1 = stats.find(s => s.user_id === m.player1_id);
+            const p2 = stats.find(s => s.user_id === m.player2_id);
+            if (!p1 || !p2) return;
+
+            p1.played++;
+            p2.played++;
+
+            // Score format "X-Y"
+            const [s1, s2] = m.score.split('-').map(Number);
+            p1.sets_won += s1;
+            p1.sets_lost += s2;
+            p2.sets_won += s2;
+            p2.sets_lost += s1;
+
+            if (m.winner_id === m.player1_id) {
+                p1.won++;
+                p1.points += 2;
+                p2.lost++;
+            } else {
+                p2.won++;
+                p2.points += 2;
+                p1.lost++;
+            }
+        });
+
+        // Rank by points, then sets difference
+        return stats.sort((a, b) => (b.points - a.points) || ((b.sets_won - b.sets_lost) - (a.sets_won - a.sets_lost)));
+    },
+
+    /**
      * Advances a winner to the next match
      * @param {Array} matches - All matches in the tournament
      * @param {Object} currentMatch - The completed match

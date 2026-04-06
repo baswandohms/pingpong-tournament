@@ -1,5 +1,6 @@
 import AuthService from './auth.js';
 import StorageService from './storage.js';
+import BracketService from './bracket.js';
 
 const UI = {
     // Selectors
@@ -45,16 +46,17 @@ const UI = {
         // Navigation Links
         this.navLinks.innerHTML = `
             <a href="/" class="nav-link ${window.location.pathname === '/' ? 'active' : ''}" data-link>Home</a>
+            <a href="/leaderboard" class="nav-link ${window.location.pathname === '/leaderboard' ? 'active' : ''}" data-link>Leaderboard</a>
             ${user ? `<a href="/dashboard" class="nav-link" data-link>My Tournaments</a>` : ''}
         `;
 
         // Auth Actions
         if (user) {
             this.authActions.innerHTML = `
-                <div class="user-profile">
+                <a href="/profile/${user.id}" class="user-profile" data-link style="display:flex;align-items:center;gap:10px;cursor:pointer;text-decoration:none;">
                     <img src="${user.avatar_url}" alt="${user.name}" style="width:32px;height:32px;border-radius:50%;border:2px solid var(--accent-primary);">
-                    <span style="font-weight:600;font-size:0.9rem;">${user.name}</span>
-                </div>
+                    <span style="font-weight:600;font-size:0.9rem;color:white;">${user.name}</span>
+                </a>
                 <button id="logout-btn" class="btn btn-secondary" style="padding:8px 16px;font-size:0.85rem;">Logout</button>
             `;
             document.getElementById('logout-btn').addEventListener('click', () => {
@@ -250,7 +252,7 @@ const UI = {
                                 <label class="form-label">Format</label>
                                 <select id="format" class="form-control">
                                     <option value="single_elim">Single Elimination</option>
-                                    <option value="round_robin">Round Robin (Coming Soon)</option>
+                                    <option value="round_robin">Round Robin</option>
                                 </select>
                             </div>
 
@@ -396,14 +398,64 @@ const UI = {
                 return `
                     <div class="glass-card" style="text-align:center;padding:60px;">
                         <i data-lucide="layout" style="width:48px;height:48px;color:var(--text-muted);margin-bottom:16px;"></i>
-                        <p style="color:var(--text-secondary);">The bracket will be generated once the tournament starts.</p>
+                        <p style="color:var(--text-secondary);">The ${t.format === 'single_elim' ? 'bracket' : 'matches'} will be generated once the tournament starts.</p>
+                    </div>
+                `;
+            }
+
+            if (t.format === 'round_robin') {
+                const standings = BracketService.calculateStandings(t);
+                return `
+                    <div style="display:grid;grid-template-columns: 1fr; gap:32px;">
+                        <div class="glass-card">
+                            <h3 style="margin-bottom:20px;">League Standings</h3>
+                            <table style="width:100%;text-align:left;border-collapse:collapse;">
+                                <thead style="color:var(--text-muted);font-size:0.85rem;border-bottom:1px solid var(--glass-border);">
+                                    <tr>
+                                        <th style="padding:12px;">Pos</th>
+                                        <th style="padding:12px;">Player</th>
+                                        <th style="padding:12px;">P</th>
+                                        <th style="padding:12px;">W</th>
+                                        <th style="padding:12px;">L</th>
+                                        <th style="padding:12px;">Sets</th>
+                                        <th style="padding:12px;">PTS</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    ${standings.map((s, idx) => {
+                                        const user = StorageService.getUsers().find(u => u.id === s.user_id);
+                                        return `
+                                            <tr style="border-bottom:1px solid var(--glass-border);background:${user?.id === AuthService.getUser()?.id ? 'rgba(0, 242, 255, 0.05)' : 'transparent'};">
+                                                <td style="padding:16px;font-weight:700;">${idx + 1}</td>
+                                                <td style="padding:16px;display:flex;align-items:center;gap:12px;">
+                                                    <img src="${user?.avatar_url}" style="width:24px;height:24px;border-radius:50%;">
+                                                    <span>${user?.name}</span>
+                                                </td>
+                                                <td style="padding:16px;">${s.played}</td>
+                                                <td style="padding:16px;color:var(--success);">${s.won}</td>
+                                                <td style="padding:16px;color:var(--error);">${s.lost}</td>
+                                                <td style="padding:16px;font-size:0.85rem;">${s.sets_won}:${s.sets_lost}</td>
+                                                <td style="padding:16px;font-weight:800;color:var(--accent-primary);">${s.points}</td>
+                                            </tr>
+                                        `;
+                                    }).join('')}
+                                </tbody>
+                            </table>
+                        </div>
+
+                        <div class="glass-card">
+                            <h3 style="margin-bottom:20px;">Matches</h3>
+                            <div style="display:grid;grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));gap:16px;">
+                                ${t.matches.map(m => this.createMatchElement(m, t, isOrganizer)).join('')}
+                            </div>
+                        </div>
                     </div>
                 `;
             }
 
             return `
-                <div class="bracket-container" style="overflow-x:auto;padding-bottom:40px;">
-                    <div class="bracket-tree" style="display:flex;gap:40px;min-width:max-content;">
+                <div class="bracket-container" style="overflow-x:auto;padding:20px 0 40px 0;">
+                    <div class="bracket-tree" style="display:flex;gap:40px;min-width:max-content;padding:20px;">
                         ${this.renderBracketRounds(t, isOrganizer)}
                     </div>
                 </div>
@@ -491,6 +543,147 @@ const UI = {
             </div>
         `;
         document.body.appendChild(modal);
+    },
+
+    renderLeaderboard() {
+        const leaderboard = StorageService.getGlobalLeaderboard();
+        
+        this.app.innerHTML = `
+            <div class="fade-in">
+                <div style="margin-bottom:40px;text-align:center;">
+                    <h1 style="font-size:3.5rem;margin-bottom:12px;">Global <span class="text-gradient">Leaderboard</span></h1>
+                    <p style="color:var(--text-secondary);font-size:1.1rem;">Top performers in the community</p>
+                </div>
+
+                <div class="glass-card" style="padding:0;overflow:hidden;">
+                    <table style="width:100%;text-align:left;border-collapse:collapse;">
+                        <thead style="background:rgba(255,255,255,0.03);color:var(--text-muted);font-size:0.85rem;text-transform:uppercase;">
+                            <tr>
+                                <th style="padding:20px 32px;">Rank</th>
+                                <th style="padding:20px 32px;">Player</th>
+                                <th style="padding:20px 32px;">Played</th>
+                                <th style="padding:20px 32px;">Won</th>
+                                <th style="padding:20px 32px;">Win Rate</th>
+                                <th style="padding:20px 32px;text-align:right;">Power Score</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            ${leaderboard.map((u, idx) => `
+                                <tr style="border-bottom:1px solid var(--glass-border);transition:background 0.3s;" onmouseover="this.style.background='rgba(255,255,255,0.02)'" onmouseout="this.style.background='transparent'">
+                                    <td style="padding:24px 32px;">
+                                        <div style="width:32px;height:32px;display:flex;align-items:center;justify-content:center;border-radius:50%;background:${idx < 3 ? 'var(--accent-primary)' : 'rgba(255,255,255,0.1)'};color:${idx < 3 ? 'black' : 'white'};font-weight:800;">
+                                            ${idx + 1}
+                                        </div>
+                                    </td>
+                                    <td style="padding:24px 32px;">
+                                        <a href="/profile/${u.id}" data-link style="display:flex;align-items:center;gap:16px;text-decoration:none;color:white;">
+                                            <img src="${u.avatar_url}" style="width:40px;height:40px;border-radius:50%;border:2px solid ${idx < 3 ? 'var(--accent-primary)' : 'transparent'}">
+                                            <div>
+                                                <div style="font-weight:700;">${u.name}</div>
+                                                <div style="font-size:0.75rem;color:var(--text-muted);">${u.tournaments_won} Titles</div>
+                                            </div>
+                                        </a>
+                                    </td>
+                                    <td style="padding:24px 32px;">${u.played}</td>
+                                    <td style="padding:24px 32px;color:var(--success);font-weight:600;">${u.won}</td>
+                                    <td style="padding:24px 32px;">
+                                        <div style="width:100px;height:8px;background:rgba(255,255,255,0.1);border-radius:4px;overflow:hidden;margin-bottom:4px;">
+                                            <div style="width:${u.win_rate}%;height:100%;background:var(--accent-secondary);"></div>
+                                        </div>
+                                        <span style="font-size:0.75rem;color:var(--text-secondary);">${u.win_rate}%</span>
+                                    </td>
+                                    <td style="padding:24px 32px;text-align:right;font-weight:800;color:var(--accent-primary);font-size:1.1rem;">${u.score}</td>
+                                </tr>
+                            `).join('')}
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        `;
+        lucide.createIcons();
+    },
+
+    renderProfile(userId) {
+        const user = StorageService.getUsers().find(u => u.id === userId);
+        if (!user) {
+            this.app.innerHTML = '<h1>User Not Found</h1>';
+            return;
+        }
+
+        const stats = StorageService.getUserStats(userId);
+        
+        this.app.innerHTML = `
+            <div class="fade-in">
+                <div class="glass-card" style="display:flex;align-items:center;gap:40px;padding:48px;margin-bottom:32px;">
+                    <img src="${user.avatar_url}" style="width:120px;height:120px;border-radius:50%;border:4px solid var(--accent-primary);box-shadow:0 0 30px rgba(0, 242, 255, 0.2);">
+                    <div>
+                        <h1 style="font-size:3rem;margin-bottom:8px;">${user.name}</h1>
+                        <p style="color:var(--text-muted);">${user.email}</p>
+                        <div style="display:flex;gap:24px;margin-top:20px;">
+                            <div class="stat-badge">
+                                <span class="stat-val">${stats.played}</span>
+                                <span class="stat-label">Matches</span>
+                            </div>
+                            <div class="stat-badge">
+                                <span class="stat-val">${stats.win_rate}%</span>
+                                <span class="stat-label">Win Rate</span>
+                            </div>
+                            <div class="stat-badge">
+                                <span class="stat-val" style="color:var(--accent-secondary);">${stats.tournaments_won}</span>
+                                <span class="stat-label">Trophies</span>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <div style="display:grid;grid-template-columns: 1fr 1fr; gap:32px;">
+                    <div class="glass-card">
+                        <h3 style="margin-bottom:24px;">Recent Matches</h3>
+                        ${stats.matches.length > 0 ? `
+                            <div style="display:flex;flex-direction:column;gap:12px;">
+                                ${stats.matches.reverse().slice(0, 10).map(m => {
+                                    const opponent = StorageService.getUsers().find(u => u.id === m.opponent_id);
+                                    return `
+                                        <div style="display:flex;justify-content:space-between;align-items:center;padding:16px;background:rgba(255,255,255,0.03);border-radius:12px;border-left:4px solid ${m.result === 'W' ? 'var(--success)' : 'var(--error)'}">
+                                            <div>
+                                                <div style="font-size:0.75rem;color:var(--text-muted);">${m.tournament_name}</div>
+                                                <div style="font-weight:600;">vs ${opponent?.name || 'Unknown'}</div>
+                                            </div>
+                                            <div style="text-align:right;">
+                                                <div style="font-weight:800;color:${m.result === 'W' ? 'var(--success)' : 'var(--error)'}">${m.result}</div>
+                                                <div style="font-size:0.85rem;color:var(--text-secondary);">${m.score}</div>
+                                            </div>
+                                        </div>
+                                    `;
+                                }).join('')}
+                            </div>
+                        ` : '<p style="color:var(--text-muted);text-align:center;padding:40px;">No match history yet.</p>'}
+                    </div>
+
+                    <div class="glass-card">
+                        <h3 style="margin-bottom:24px;">Achievements</h3>
+                        <div style="display:grid;grid-template-columns: 1fr 1fr; gap:16px;">
+                            <div class="glass" style="padding:20px;text-align:center;border-radius:16px;opacity:${stats.played >= 1 ? 1 : 0.3}">
+                                <i data-lucide="award" style="width:32px;color:var(--accent-primary);margin-bottom:8px;"></i>
+                                <div style="font-size:0.85rem;font-weight:700;">First Blood</div>
+                                <div style="font-size:0.7rem;color:var(--text-muted);">Played 1st match</div>
+                            </div>
+                            <div class="glass" style="padding:20px;text-align:center;border-radius:16px;opacity:${stats.won >= 5 ? 1 : 0.3}">
+                                <i data-lucide="zap" style="width:32px;color:var(--accent-secondary);margin-bottom:8px;"></i>
+                                <div style="font-size:0.85rem;font-weight:700;">Hot Streak</div>
+                                <div style="font-size:0.7rem;color:var(--text-muted);">Won 5 matches</div>
+                            </div>
+                            <div class="glass" style="padding:20px;text-align:center;border-radius:16px;opacity:${stats.tournaments_won >= 1 ? 1 : 0.3}">
+                                <i data-lucide="trophy" style="width:32px;color:var(--success);margin-bottom:8px;"></i>
+                                <div style="font-size:0.85rem;font-weight:700;">Champion</div>
+                                <div style="font-size:0.7rem;color:var(--text-muted);">Won a tournament</div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        `;
+        lucide.createIcons();
     }
 };
 
