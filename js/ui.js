@@ -96,24 +96,23 @@ const UI = {
                 </div>
             </section>
 
-            <section id="tournaments" class="fade-in" style="margin-top:80px;">
-                <div class="section-header">
-                    <h2>Latest Tournaments</h2>
-                    <div class="filters">
-                        <!-- Add filters here later -->
+            <section id="tournaments" class="fade-in" style="margin-top:20px;">
+                <div class="glass-card" style="margin-bottom:32px;display:flex;gap:16px;flex-wrap:wrap;align-items:center;">
+                    <div style="flex:1;min-width:250px;position:relative;">
+                        <i data-lucide="search" style="position:absolute;left:16px;top:50%;transform:translateY(-50%);color:var(--text-muted);width:18px;"></i>
+                        <input type="text" id="tournament-search" class="form-control" placeholder="Search tournaments..." style="padding-left:48px;">
                     </div>
+                    <select id="status-filter" class="form-control" style="width:200px;">
+                        <option value="all">All Status</option>
+                        <option value="registration_open">Registration Open</option>
+                        <option value="ongoing">Ongoing</option>
+                        <option value="completed">Completed</option>
+                    </select>
                 </div>
                 
-                ${tournaments.length > 0 ? `
-                    <div class="tournament-grid">
-                        ${tournaments.map(t => this.createTournamentCard(t)).join('')}
-                    </div>
-                ` : `
-                    <div class="glass-card" style="text-align:center;padding:60px;">
-                        <i data-lucide="trophy" style="width:48px;height:48px;color:var(--text-muted);margin-bottom:16px;"></i>
-                        <p style="color:var(--text-secondary);">No public tournaments yet. Why not start one?</p>
-                    </div>
-                `}
+                <div id="tournament-list">
+                    ${this.renderTournamentList(tournaments)}
+                </div>
             </section>
         `;
         lucide.createIcons();
@@ -149,6 +148,23 @@ const UI = {
                     </div>
                     <a href="/tournaments/${t.id}" class="btn btn-secondary" style="width:100%;margin-top:16px;" data-link>View Details</a>
                 </div>
+            </div>
+        `;
+    },
+
+    renderTournamentList(tournaments) {
+        if (tournaments.length === 0) {
+            return `
+                <div class="glass-card" style="text-align:center;padding:60px;">
+                    <i data-lucide="trophy" style="width:48px;height:48px;color:var(--text-muted);margin-bottom:16px;"></i>
+                    <p style="color:var(--text-secondary);">No tournaments found matching your criteria.</p>
+                </div>
+            `;
+        }
+
+        return `
+            <div class="tournament-grid">
+                ${tournaments.map(t => this.createTournamentCard(t)).join('')}
             </div>
         `;
     },
@@ -253,7 +269,13 @@ const UI = {
                                 <select id="format" class="form-control">
                                     <option value="single_elim">Single Elimination</option>
                                     <option value="round_robin">Round Robin</option>
+                                    <option value="hybrid">Hybrid (Groups + Knockout)</option>
                                 </select>
+                            </div>
+
+                            <div class="form-group" id="groups-config" style="display:none;">
+                                <label class="form-label">Number of Groups</label>
+                                <input type="number" id="num_groups" class="form-control" value="2" min="1" max="16">
                             </div>
 
                             <div class="form-group">
@@ -308,10 +330,10 @@ const UI = {
                 </div>
 
                 <!-- Tabs -->
-                <div class="glass" style="display:flex;gap:32px;padding: 12px 32px;margin-bottom:32px;border-radius:var(--radius-full);">
+                <div class="glass" style="display:flex;gap:32px;padding: 12px 32px;margin-bottom:32px;border-radius:var(--radius-full);overflow-x:auto;">
                     <button class="nav-link tab-btn ${activeTab === 'info' ? 'active' : ''}" data-tab="info">Information</button>
                     <button class="nav-link tab-btn ${activeTab === 'participants' ? 'active' : ''}" data-tab="participants">Participants</button>
-                    <button class="nav-link tab-btn ${activeTab === 'bracket' ? 'active' : ''}" data-tab="bracket">Bracket</button>
+                    <button class="nav-link tab-btn ${activeTab === 'bracket' ? 'active' : ''}" data-tab="bracket">${t.format === 'hybrid' ? 'Tournament Stages' : 'Bracket'}</button>
                 </div>
 
                 <div id="tab-content">
@@ -405,50 +427,47 @@ const UI = {
 
             if (t.format === 'round_robin') {
                 const standings = BracketService.calculateStandings(t);
+                return this.renderStandingsAndMatches(standings, t, isOrganizer);
+            }
+
+            if (t.format === 'hybrid') {
+                const isKnockoutStage = t.matches.some(m => m.stage === 'knockout');
                 return `
-                    <div style="display:grid;grid-template-columns: 1fr; gap:32px;">
-                        <div class="glass-card">
-                            <h3 style="margin-bottom:20px;">League Standings</h3>
-                            <table style="width:100%;text-align:left;border-collapse:collapse;">
-                                <thead style="color:var(--text-muted);font-size:0.85rem;border-bottom:1px solid var(--glass-border);">
-                                    <tr>
-                                        <th style="padding:12px;">Pos</th>
-                                        <th style="padding:12px;">Player</th>
-                                        <th style="padding:12px;">P</th>
-                                        <th style="padding:12px;">W</th>
-                                        <th style="padding:12px;">L</th>
-                                        <th style="padding:12px;">Sets</th>
-                                        <th style="padding:12px;">PTS</th>
-                                    </tr>
-                                </thead>
-                                <tbody>
-                                    ${standings.map((s, idx) => {
-                                        const user = StorageService.getUsers().find(u => u.id === s.user_id);
+                    <div class="hybrid-container">
+                        ${!isKnockoutStage ? `
+                            <div class="group-stage-view">
+                                <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:24px;">
+                                    <h3>Group Stage</h3>
+                                    ${isOrganizer ? `<button id="promote-btn" class="btn btn-primary">Generate Knockout Bracket</button>` : ''}
+                                </div>
+                                <div style="display:flex;flex-direction:column;gap:40px;">
+                                    ${t.groups.map(group => {
+                                        const groupMatches = t.matches.filter(m => m.group === group.name);
+                                        const standings = BracketService.calculateStandings({ participants: group.participants, matches: groupMatches });
                                         return `
-                                            <tr style="border-bottom:1px solid var(--glass-border);background:${user?.id === AuthService.getUser()?.id ? 'rgba(0, 242, 255, 0.05)' : 'transparent'};">
-                                                <td style="padding:16px;font-weight:700;">${idx + 1}</td>
-                                                <td style="padding:16px;display:flex;align-items:center;gap:12px;">
-                                                    <img src="${user?.avatar_url}" style="width:24px;height:24px;border-radius:50%;">
-                                                    <span>${user?.name}</span>
-                                                </td>
-                                                <td style="padding:16px;">${s.played}</td>
-                                                <td style="padding:16px;color:var(--success);">${s.won}</td>
-                                                <td style="padding:16px;color:var(--error);">${s.lost}</td>
-                                                <td style="padding:16px;font-size:0.85rem;">${s.sets_won}:${s.sets_lost}</td>
-                                                <td style="padding:16px;font-weight:800;color:var(--accent-primary);">${s.points}</td>
-                                            </tr>
+                                            <div class="glass-card">
+                                                <h4 style="margin-bottom:16px;color:var(--accent-primary);">Group ${group.name}</h4>
+                                                ${this.renderStandingsTable(standings)}
+                                                <div style="margin-top:20px;display:grid;grid-template-columns:repeat(auto-fill, minmax(280px, 1fr));gap:12px;">
+                                                    ${groupMatches.map(m => this.createMatchElement(m, t, isOrganizer)).join('')}
+                                                </div>
+                                            </div>
                                         `;
                                     }).join('')}
-                                </tbody>
-                            </table>
-                        </div>
-
-                        <div class="glass-card">
-                            <h3 style="margin-bottom:20px;">Matches</h3>
-                            <div style="display:grid;grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));gap:16px;">
-                                ${t.matches.map(m => this.createMatchElement(m, t, isOrganizer)).join('')}
+                                </div>
                             </div>
-                        </div>
+                        ` : `
+                            <div class="knockout-stage-view">
+                                <div style="margin-bottom:32px;text-align:center;">
+                                    <h3 class="text-gradient" style="font-size:2rem;">Knockout Stage</h3>
+                                </div>
+                                <div class="bracket-container" style="overflow-x:auto;padding-bottom:40px;">
+                                    <div class="bracket-tree" style="display:flex;gap:40px;min-width:max-content;padding:20px;">
+                                        ${this.renderBracketRounds(t, isOrganizer, true)}
+                                    </div>
+                                </div>
+                            </div>
+                        `}
                     </div>
                 `;
             }
@@ -463,15 +482,78 @@ const UI = {
         }
     },
 
-    renderBracketRounds(t, isOrganizer) {
-        const rounds = Math.max(...t.matches.map(m => m.round));
+    renderStandingsAndMatches(standings, t, isOrganizer) {
+        return `
+            <div style="display:grid;grid-template-columns: 1fr; gap:32px;">
+                <div class="glass-card">
+                    <h3 style="margin-bottom:20px;">League Standings</h3>
+                    ${this.renderStandingsTable(standings)}
+                </div>
+
+                <div class="glass-card">
+                    <h3 style="margin-bottom:20px;">Matches</h3>
+                    <div style="display:grid;grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));gap:16px;">
+                        ${t.matches.map(m => this.createMatchElement(m, t, isOrganizer)).join('')}
+                    </div>
+                </div>
+            </div>
+        `;
+    },
+
+    renderStandingsTable(standings) {
+        return `
+            <table style="width:100%;text-align:left;border-collapse:collapse;">
+                <thead style="color:var(--text-muted);font-size:0.85rem;border-bottom:1px solid var(--glass-border);">
+                    <tr>
+                        <th style="padding:12px;">Pos</th>
+                        <th style="padding:12px;">Player</th>
+                        <th style="padding:12px;">P</th>
+                        <th style="padding:12px;">W</th>
+                        <th style="padding:12px;">L</th>
+                        <th style="padding:12px;">Sets</th>
+                        <th style="padding:12px;">PTS</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    ${standings.map((s, idx) => {
+                        const user = StorageService.getUsers().find(u => u.id === s.user_id);
+                        return `
+                            <tr style="border-bottom:1px solid var(--glass-border);background:${user?.id === AuthService.getUser()?.id ? 'rgba(0, 242, 255, 0.05)' : 'transparent'};">
+                                <td style="padding:16px;font-weight:700;">${idx + 1}</td>
+                                <td style="padding:16px;display:flex;align-items:center;gap:12px;">
+                                    <img src="${user?.avatar_url}" style="width:24px;height:24px;border-radius:50%;">
+                                    <span>${user?.name}</span>
+                                </td>
+                                <td style="padding:16px;">${s.played}</td>
+                                <td style="padding:16px;color:var(--success);">${s.won}</td>
+                                <td style="padding:16px;color:var(--error);">${s.lost}</td>
+                                <td style="padding:16px;font-size:0.85rem;">${s.sets_won}:${s.sets_lost}</td>
+                                <td style="padding:16px;font-weight:800;color:var(--accent-primary);">${s.points}</td>
+                            </tr>
+                        `;
+                    }).join('')}
+                </tbody>
+            </table>
+        `;
+    },
+
+    renderBracketRounds(t, isOrganizer, onlyKnockout = false) {
+        const matches = onlyKnockout ? t.matches.filter(m => m.stage === 'knockout') : t.matches;
+        if (matches.length === 0) return '';
+        
+        const rounds = Math.max(...matches.map(m => m.round));
+        const minRound = Math.min(...matches.map(m => m.round));
         let html = '';
 
-        for (let r = 1; r <= rounds; r++) {
-            const roundMatches = t.matches.filter(m => m.round === r).sort((a,b) => a.match_num - b.match_num);
+        for (let r = minRound; r <= rounds; r++) {
+            const roundMatches = matches.filter(m => m.round === r).sort((a,b) => a.match_num - b.match_num);
+            if (roundMatches.length === 0) continue;
+            
             html += `
                 <div class="round-column" style="display:flex;flex-direction:column;justify-content:space-around;gap:20px;">
-                    <div style="text-align:center;margin-bottom:20px;color:var(--text-muted);font-weight:700;text-transform:uppercase;font-size:0.75rem;">Round ${r}</div>
+                    <div style="text-align:center;margin-bottom:20px;color:var(--text-muted);font-weight:700;text-transform:uppercase;font-size:0.75rem;">
+                        ${onlyKnockout ? `Knockout R${r - minRound + 1}` : `Round ${r}`}
+                    </div>
                     ${roundMatches.map(m => this.createMatchElement(m, t, isOrganizer)).join('')}
                 </div>
             `;

@@ -204,6 +204,13 @@ const BracketService = {
      * @param {String} winnerId - ID of the winning participant
      * @returns {Array} Updated matches list
      */
+    /**
+     * Advances a winner to the next match
+     * @param {Array} matches - All matches in the tournament
+     * @param {Object} currentMatch - The completed match
+     * @param {String} winnerId - ID of the winning participant
+     * @returns {Array} Updated matches list
+     */
     advanceWinner(matches, currentMatch, winnerId) {
         if (!currentMatch.next_match_id) return matches; // Final match finished
 
@@ -220,6 +227,75 @@ const BracketService = {
         }
 
         return matches;
+    },
+
+    /**
+     * Generates a Hybrid (Groups then Knockout) structure
+     * @param {Array} participants - List of approved participants
+     * @param {Number} numGroups - Number of groups requested
+     * @returns {Object} Object containing group matches and group mapping
+     */
+    generateHybrid(participants, numGroups) {
+        const shuffled = [...participants].sort(() => Math.random() - 0.5);
+        const groups = Array.from({ length: numGroups }, () => []);
+        
+        // Distribute participants into groups
+        shuffled.forEach((p, idx) => {
+            groups[idx % numGroups].push(p);
+        });
+
+        let allMatches = [];
+        groups.forEach((groupParticipants, groupIdx) => {
+            const groupName = String.fromCharCode(65 + groupIdx); // A, B, C, D...
+            const groupMatches = this.generateRoundRobin(groupParticipants);
+            
+            // Tag matches with group name
+            groupMatches.forEach(m => {
+                m.group = groupName;
+                m.id = `group-${groupName}-${m.id}`;
+            });
+            
+            allMatches = allMatches.concat(groupMatches);
+        });
+
+        return {
+            matches: allMatches,
+            groups: groups.map((p, i) => ({ name: String.fromCharCode(65 + i), participants: p }))
+        };
+    },
+
+    /**
+     * Promotes top players from groups to a knockout bracket
+     * @param {Object} tournament - Existing tournament with group results
+     * @param {Number} advancingPerGroup - How many players advance from each group
+     * @returns {Array} New knockout matches
+     */
+    promoteToKnockout(tournament, advancingPerGroup) {
+        const winners = [];
+        
+        tournament.groups.forEach(group => {
+            // Filter matches for this group
+            const groupMatches = tournament.matches.filter(m => m.group === group.name);
+            const groupResults = this.calculateStandings({ 
+                participants: group.participants, 
+                matches: groupMatches 
+            });
+
+            // Take the top X players
+            const topPlayers = groupResults.slice(0, advancingPerGroup);
+            winners.push(...topPlayers);
+        });
+
+        // Generate a new Single Elimination bracket for these winners
+        const knockoutMatches = this.generateSingleElimination(winners.map(w => ({ user_id: w.user_id })));
+        
+        // Tag these as knockout matches
+        knockoutMatches.forEach(m => {
+            m.stage = 'knockout';
+            m.round += 100; // Offset round count to separate from group rounds visually if needed
+        });
+
+        return knockoutMatches;
     }
 };
 

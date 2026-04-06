@@ -30,6 +30,7 @@ const App = {
         // Simple Router
         if (path === '/' || path === '/index.html') {
             UI.renderLandingPage();
+            this.handleSearchAndFilter();
         } else if (path === '/login') {
             UI.renderLogin();
             this.handleLoginSubmit();
@@ -52,6 +53,33 @@ const App = {
         }
         
         UI.renderNavbar();
+    },
+
+    handleSearchAndFilter() {
+        const searchInput = document.getElementById('tournament-search');
+        const filterSelect = document.getElementById('status-filter');
+        const listContainer = document.getElementById('tournament-list');
+
+        if (!searchInput || !filterSelect || !listContainer) return;
+
+        const performFilter = () => {
+            const query = searchInput.value.toLowerCase();
+            const status = filterSelect.value;
+            
+            const filtered = StorageService.getTournaments().filter(t => {
+                const matchesSearch = t.name.toLowerCase().includes(query) || 
+                                     t.venue.toLowerCase().includes(query) ||
+                                     t.description.toLowerCase().includes(query);
+                const matchesStatus = status === 'all' || t.status === status;
+                return matchesSearch && matchesStatus && t.status !== 'draft';
+            });
+
+            listContainer.innerHTML = UI.renderTournamentList(filtered);
+            lucide.createIcons();
+        };
+
+        searchInput.addEventListener('input', performFilter);
+        filterSelect.addEventListener('change', performFilter);
     },
 
     // --- Form Handlers ---
@@ -105,6 +133,7 @@ const App = {
                 start_date: form.start_date.value,
                 format: form.format.value,
                 max_participants: parseInt(form.max_participants.value),
+                num_groups: form.num_groups ? parseInt(form.num_groups.value) : 0,
                 status: 'registration_open',
                 matches: []
             };
@@ -117,6 +146,15 @@ const App = {
                 UI.showNotification(err.message, 'error');
             }
         });
+
+        // Format toggle
+        const formatSelect = document.getElementById('format');
+        const groupsConfig = document.getElementById('groups-config');
+        if (formatSelect && groupsConfig) {
+            formatSelect.addEventListener('change', () => {
+                groupsConfig.style.display = formatSelect.value === 'hybrid' ? 'block' : 'none';
+            });
+        }
     },
 
     // --- Tournament Detail Flow ---
@@ -170,7 +208,13 @@ const App = {
 
                 try {
                     let matches = [];
-                    if (tournament.format === 'round_robin') {
+                    let groups = [];
+                    
+                    if (tournament.format === 'hybrid') {
+                        const result = BracketService.generateHybrid(approvedParticipants, tournament.num_groups);
+                        matches = result.matches;
+                        groups = result.groups;
+                    } else if (tournament.format === 'round_robin') {
                         matches = BracketService.generateRoundRobin(approvedParticipants);
                     } else {
                         matches = BracketService.generateSingleElimination(approvedParticipants);
@@ -178,7 +222,8 @@ const App = {
                     
                     StorageService.updateTournament(id, { 
                         status: 'ongoing',
-                        matches: matches
+                        matches: matches,
+                        groups: groups
                     });
                     UI.showNotification(`Tournament started! ${tournament.format.replace('_', ' ')} generated.`);
                     this.renderTournamentDetail(id, 'bracket');
@@ -217,6 +262,30 @@ const App = {
                         this.handleScoreSubmit(id, matchId);
                     }
                 });
+            });
+        }
+
+        // Hybrid Promote Action
+        const promoteBtn = document.getElementById('promote-btn');
+        if (promoteBtn) {
+            promoteBtn.addEventListener('click', () => {
+                const tournament = StorageService.getTournamentById(id);
+                // Check if all group matches are done
+                const groupsCompleted = tournament.matches.every(m => m.status === 'completed');
+                if (!groupsCompleted) {
+                    UI.showNotification('All group matches must be completed first', 'error');
+                    return;
+                }
+
+                try {
+                    const knockoutMatches = BracketService.promoteToKnockout(tournament, 2); // Default to top 2 advancing
+                    const updatedMatches = [...tournament.matches, ...knockoutMatches];
+                    StorageService.updateTournament(id, { matches: updatedMatches });
+                    UI.showNotification('Knockout Stage generated!');
+                    this.renderTournamentDetail(id, 'bracket');
+                } catch (err) {
+                    UI.showNotification(err.message, 'error');
+                }
             });
         }
     },
