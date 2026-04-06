@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Pingpong Tournament Management</title>
+    <meta name="description" content="Manage your pingpong tournaments with ease. Create brackets, track scores, and manage players.">
+    <link rel="stylesheet" href="css/style.css">
+    <!-- Lucide Icons -->
+    <script src="https://unpkg.com/lucide@latest"></script>
+</head>
+<body>
+    <header id="header" class="glass">
+        <nav class="container nav-bar">
+            <div class="logo-container">
+                <a href="/" class="logo">
+                    <span class="logo-icon">🏓</span>
+                    <span class="logo-text">PPTM</span>
+                </a>
+            </div>
+            
+            <div id="nav-links" class="nav-links">
+                <!-- Nav links will be injected by UI service -->
+            </div>
+
+            <div id="auth-actions" class="auth-actions">
+                <!-- Auth actions will be injected by UI service -->
+            </div>
+
+            <button id="mobile-menu-toggle" class="mobile-menu-toggle">
+                <i data-lucide="menu"></i>
+            </button>
+        </nav>
+    </header>
+
+    <main id="app" class="container">
+        <!-- Views will be injected here -->
+        <div class="loader-container">
+            <div class="loader"></div>
+        </div>
+    </main>
+
+    <footer id="footer">
+        <div class="container footer-content">
+            <p>&copy; 2024 Pingpong Tournament Management. Built with 🏓</p>
+        </div>
+    </footer>
+
+    <!-- Notification Container -->
+    <div id="notification-container"></div>
+
+    <script type="module" src="app.js"></script>
+</body>
+</html>
